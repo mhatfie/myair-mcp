@@ -78,7 +78,7 @@ class MyAirError(Exception):
 
 
 class MyAirAuthError(MyAirError):
-    """Raised when Okta or AppSync rejects the credentials or token."""
+    """Raised when Okta or AppSync rejects credentials or a token, pausing further logins."""
 
 
 def _parsed_json(resp: httpx.Response) -> object | None:
@@ -186,11 +186,13 @@ class MyAirClient:
         self._access_token: str | None = None
         self._access_token_exp: float = 0.0
         self._country: str | None = None
+        # Remember rejected credentials so later calls pause instead of locking the Okta account.
         self._login_error: str | None = None
         self._login_error_username: str | None = None
         self._login_error_password: str | None = None
 
     def _refresh_credentials(self) -> None:
+        # Re-read environment variables on each login so updated credentials clear a login pause.
         if self._username_override is None:
             self._username = os.environ["MYAIR_USERNAME"]
         if self._password_override is None:
@@ -331,6 +333,7 @@ class MyAirClient:
         )
         tokens = _json_object(resp, "token exchange")
         if resp.status_code != 200:
+            # Auth rejections pause logins; 5xx and other server faults stay retryable.
             if resp.status_code in (400, 401, 403):
                 raise MyAirAuthError(
                     f"myAir token exchange failed: {tokens.get('error', resp.status_code)}"

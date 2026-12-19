@@ -102,5 +102,4 @@ server.py         # MCPServer (mcp 2.x) tool definitions + in-process cache (std
 tests/            # respx-mocked client tests + server cache tests
 requirements.txt
 .env.example
-CONTRIBUTING.md
 ```

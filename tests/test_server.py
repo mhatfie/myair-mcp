@@ -5,14 +5,13 @@ import time
 from unittest.mock import AsyncMock, patch
 
 import httpx
-import jwt
 import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
-import myair_client
 import server
-from myair_client import MyAirAuthError, MyAirError
+from myair_client import MyAirAuthError
+from tests.test_myair_client import AUTHN, GRAPHQL, _mock_login
 
 
 def _days_ago(n: int) -> str:
@@ -150,33 +149,9 @@ async def test_myair_errors_surface_as_tool_errors(mock_client):
         await server.get_devices()
 
 
-async def test_wrapped_network_errors_surface_as_tool_errors(mock_client):
-    _ctor, instance = mock_client
-    instance.get_devices.side_effect = MyAirError("myAir getPatientWrapper timed out")
-    with pytest.raises(ToolError, match="timed out"):
-        await server.get_devices()
-
-
-def _token(claims: dict) -> str:
-    return jwt.encode(claims, "test-signing-key-at-least-32-bytes-long", algorithm="HS256")
-
-
 def _mock_successful_login() -> None:
-    now = int(time.time())
-    tokens = {
-        "access_token": _token({"iat": now, "exp": now + 3600}),
-        "id_token": _token({"myAirCountryId": "US"}),
-    }
-    respx.post(f"{myair_client.OKTA_URL}/api/v1/authn").respond(
-        200, json={"status": "SUCCESS", "sessionToken": "sess"}
-    )
-    respx.get(f"{myair_client.OKTA_URL}/oauth2/{myair_client.AUTH_SERVER_ID}/v1/authorize").respond(
-        302, headers={"location": "https://myair.resmed.com#code=abc&state=myair-mcp"}
-    )
-    respx.post(f"{myair_client.OKTA_URL}/oauth2/{myair_client.AUTH_SERVER_ID}/v1/token").respond(
-        200, json=tokens
-    )
-    respx.post(myair_client.GRAPHQL_URL).respond(
+    _mock_login(respx)
+    respx.post(GRAPHQL).respond(
         200, json={"data": {"getPatientWrapper": {"fgDevices": [], "masks": []}}}
     )
 
@@ -185,9 +160,7 @@ def _mock_successful_login() -> None:
 async def test_failed_login_pause_survives_later_tool_calls(monkeypatch):
     monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
     monkeypatch.setenv("MYAIR_PASSWORD", "wrong-password")
-    authn = respx.post(f"{myair_client.OKTA_URL}/api/v1/authn").respond(
-        401, json={"errorSummary": "Authentication failed"}
-    )
+    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
 
     with pytest.raises(ToolError, match="Authentication failed") as first:
         await server.get_devices()
@@ -203,9 +176,7 @@ async def test_failed_login_pause_survives_later_tool_calls(monkeypatch):
 async def test_reset_cache_clears_failed_login_pause(monkeypatch):
     monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
     monkeypatch.setenv("MYAIR_PASSWORD", "wrong-password")
-    authn = respx.post(f"{myair_client.OKTA_URL}/api/v1/authn").respond(
-        401, json={"errorSummary": "Authentication failed"}
-    )
+    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
 
     with pytest.raises(ToolError, match="Authentication failed"):
         await server.get_devices()
@@ -223,9 +194,7 @@ async def test_reset_cache_clears_failed_login_pause(monkeypatch):
 async def test_credential_change_clears_failed_login_pause(monkeypatch):
     monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
     monkeypatch.setenv("MYAIR_PASSWORD", "wrong-password")
-    authn = respx.post(f"{myair_client.OKTA_URL}/api/v1/authn").respond(
-        401, json={"errorSummary": "Authentication failed"}
-    )
+    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
 
     with pytest.raises(ToolError, match="Authentication failed"):
         await server.get_devices()
@@ -243,7 +212,7 @@ async def test_graphql_timeout_surfaces_as_tool_error(monkeypatch):
     monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
     monkeypatch.setenv("MYAIR_PASSWORD", "pw")
     _mock_successful_login()
-    respx.post(myair_client.GRAPHQL_URL).mock(side_effect=httpx.TimeoutException("timed out"))
+    respx.post(GRAPHQL).mock(side_effect=httpx.TimeoutException("timed out"))
 
     with pytest.raises(ToolError, match="timed out") as caught:
         await server.get_devices()

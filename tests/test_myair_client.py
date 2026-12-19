@@ -442,24 +442,6 @@ async def test_mfa_required_is_not_retried_on_later_calls(client):
 
 
 @respx.mock
-async def test_new_client_can_login_after_previous_failure():
-    failed = MyAirClient(username="user@example.com", password="wrong")
-    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
-
-    with pytest.raises(MyAirAuthError, match="Authentication failed"):
-        await failed.get_devices()
-
-    recovered = MyAirClient(username="user@example.com", password="pw")
-    _mock_login(respx)
-    respx.post(GRAPHQL).respond(200, json={"data": {"getPatientWrapper": {"fgDevices": [], "masks": []}}})
-
-    result = await recovered.get_devices()
-
-    assert result == {"devices": [], "masks": []}
-    assert authn.call_count == 2
-
-
-@respx.mock
 async def test_login_retries_after_env_credentials_change(monkeypatch):
     monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
     monkeypatch.setenv("MYAIR_PASSWORD", "wrong")

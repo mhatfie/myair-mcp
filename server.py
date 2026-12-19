@@ -50,7 +50,7 @@ def _get_client():
 
 async def _call(coro):
     # mcp 2.x hides the text of any exception other than ToolError from the model,
-    # so convert myAir errors (login rejected, MFA required, API errors) to keep them visible.
+    # so convert myAir errors (login rejected, MFA required, timeouts, API errors) to keep them visible.
     try:
         return await coro
     except MyAirError as err:

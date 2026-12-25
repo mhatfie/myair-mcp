@@ -50,7 +50,7 @@ def _get_client():
 
 async def _call(coro):
     # mcp 2.x hides the text of any exception other than ToolError from the model,
-    # so convert myAir errors (login rejected, MFA required, API errors) to keep them visible.
+    # so convert myAir errors (login rejected, MFA required, timeouts, API errors) to keep them visible.
     try:
         return await coro
     except MyAirError as err:
@@ -175,7 +175,13 @@ async def get_nightly_timeline(date: str | None = None, days: int = 1) -> list:
 
 @mcp.tool()
 async def reset_cache() -> str:
-    """Clear cached myAir data and the login token, forcing a fresh login and fetch."""
+    """
+    Clear cached myAir data, the login token, and any failed-login pause.
+
+    Do not call this just to retry a rejected login. Each reset allows another
+    Okta attempt with the same credentials, and repeated failures can lock the
+    account. Fix the credentials and restart the server instead.
+    """
     global _client
     _cache.clear()
     _client = None

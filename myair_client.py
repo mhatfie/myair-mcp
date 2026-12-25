@@ -7,6 +7,7 @@ goes to an AWS AppSync GraphQL endpoint along with a set of `rmd*` headers.
 Only the North America region is supported.
 """
 
+import asyncio
 import base64
 import datetime as dt
 import hashlib
@@ -78,7 +79,7 @@ class MyAirError(Exception):
 
 
 class MyAirAuthError(MyAirError):
-    """Raised when Okta or AppSync rejects credentials or a token, pausing further logins."""
+    """Raised when Okta or AppSync rejects credentials or a token."""
 
 
 def _parsed_json(resp: httpx.Response) -> object | None:
@@ -190,6 +191,7 @@ class MyAirClient:
         self._login_error: str | None = None
         self._login_error_username: str | None = None
         self._login_error_password: str | None = None
+        self._login_lock = asyncio.Lock()
 
     def _refresh_credentials(self) -> None:
         # Re-read environment variables on each login so updated credentials clear a login pause.
@@ -228,20 +230,29 @@ class MyAirClient:
         except httpx.RequestError as err:
             raise MyAirError(f"myAir {action} connection failed") from err
 
-    async def _login(self, client: httpx.AsyncClient) -> None:
-        """Log in unless a previous authentication failure is still in effect."""
-        self._refresh_credentials()
-        if self._login_blocked():
-            raise MyAirAuthError(
-                f"{self._login_error} Further login attempts are paused until "
-                "credentials change or reset_cache is called."
-            )
-        try:
-            await self._authenticate(client)
-        except MyAirAuthError as err:
-            self._remember_login_failure(err)
-            raise
-        self._clear_login_failure()
+    async def _login(self, client: httpx.AsyncClient, rejected_token: str | None = None) -> None:
+        """Log in unless a previous authentication failure is still in effect.
+
+        Parallel tool calls take turns, so one bad password costs one Okta attempt.
+        `rejected_token` is the token AppSync just refused, which must not be reused.
+        """
+        async with self._login_lock:
+            # Another call may have logged in while this one waited for the lock.
+            if self._token_valid() and self._access_token != rejected_token:
+                return
+            self._refresh_credentials()
+            if self._login_blocked():
+                raise MyAirAuthError(
+                    f"{self._login_error.rstrip('.')}. Further login attempts are paused until "
+                    "credentials change or reset_cache is called. "
+                    "Restart the server after editing credentials."
+                )
+            try:
+                await self._authenticate(client)
+            except MyAirAuthError as err:
+                self._remember_login_failure(err)
+                raise
+            self._clear_login_failure()
 
     async def _authenticate(self, client: httpx.AsyncClient) -> None:
         """Log in to Okta and store the token used for GraphQL calls.
@@ -263,9 +274,12 @@ class MyAirClient:
             json={"username": self._username, "password": self._password},
             headers={"Accept": "application/json"},
         )
-        if resp.status_code == 401:
+        if resp.status_code in (401, 403):
             rejected = _parsed_json(resp)
             summary = rejected.get("errorSummary") if isinstance(rejected, dict) else None
+            # A 403 without an Okta summary comes from a proxy or firewall, so it stays retryable.
+            if resp.status_code == 403 and not summary:
+                raise MyAirError("myAir login failed with HTTP 403")
             raise MyAirAuthError(f"myAir login rejected: {summary or resp.status_code}")
         body = _json_object(resp, "login")
         if resp.status_code != 200:
@@ -285,7 +299,7 @@ class MyAirClient:
     async def _okta_authorization_code(
         self, client: httpx.AsyncClient, session_token: str
     ) -> tuple[str, str]:
-        """Return the PKCE verifier and authorization code for the token exchange."""
+        """Return the authorization code and PKCE verifier for the token exchange."""
         verifier, challenge = _pkce_pair()
         resp = await self._request(
             client,
@@ -407,11 +421,11 @@ class MyAirClient:
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
             if not self._token_valid():
                 await self._login(client)
+            token = self._access_token
             resp = await self._post_graphql(client, operation, query, variables)
             body = self._graphql_body(resp, operation)
             if self._is_unauthorized(resp, body):
-                # One fresh login only: repeated failed logins can lock the Okta account.
-                await self._login(client)
+                await self._login(client, rejected_token=token)
                 resp = await self._post_graphql(client, operation, query, variables)
                 body = self._graphql_body(resp, operation)
                 if self._is_unauthorized(resp, body):

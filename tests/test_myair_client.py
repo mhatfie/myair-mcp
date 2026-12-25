@@ -1,5 +1,6 @@
 """Tests for the myAir client: Okta login, GraphQL calls, and record shaping."""
 
+import asyncio
 import datetime as dt
 import json
 import time
@@ -601,3 +602,63 @@ async def test_graphql_401_non_json_still_retries_once(client):
 
     assert result == {"devices": [], "masks": []}
     assert respx.routes[0].call_count == 2
+
+
+@respx.mock
+async def test_parallel_calls_make_one_rejected_login(client):
+    async def reject(_request):
+        await asyncio.sleep(0)
+        return httpx.Response(401, json={"errorSummary": "Authentication failed"})
+
+    authn = respx.post(AUTHN).mock(side_effect=reject)
+
+    results = await asyncio.gather(*(client.get_devices() for _ in range(4)), return_exceptions=True)
+
+    assert all(isinstance(r, MyAirAuthError) for r in results)
+    assert authn.call_count == 1
+
+
+@respx.mock
+async def test_parallel_calls_with_a_stale_token_share_one_fresh_login(client):
+    _mock_login(respx)
+    devices = {"data": {"getPatientWrapper": {"fgDevices": [], "masks": []}}}
+    gql = respx.post(GRAPHQL).respond(200, json=devices)
+    await client.get_devices()
+    stale = gql.calls.last.request.headers["Authorization"]
+    respx.post(TOKEN).respond(200, json=_tokens(access_exp_offset=7200))
+
+    async def reject_stale(request):
+        await asyncio.sleep(0)
+        if request.headers["Authorization"] == stale:
+            return httpx.Response(401, json={})
+        return httpx.Response(200, json=devices)
+
+    gql.mock(side_effect=reject_stale)
+
+    results = await asyncio.gather(*(client.get_devices() for _ in range(3)))
+
+    assert results == [{"devices": [], "masks": []}] * 3
+    assert respx.routes[0].call_count == 2
+
+
+@respx.mock
+async def test_okta_access_denied_pauses_later_logins(client):
+    authn = respx.post(AUTHN).respond(403, json={"errorSummary": "You do not have permission"})
+
+    with pytest.raises(MyAirAuthError, match="You do not have permission"):
+        await client.get_devices()
+    with pytest.raises(MyAirAuthError, match="paused"):
+        await client.get_devices()
+
+    assert authn.call_count == 1
+
+
+@respx.mock
+async def test_firewall_403_does_not_pause_later_logins(client):
+    authn = respx.post(AUTHN).respond(403, text="<html>blocked</html>")
+
+    for _ in range(2):
+        with pytest.raises(MyAirError, match="HTTP 403"):
+            await client.get_devices()
+
+    assert authn.call_count == 2

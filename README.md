@@ -54,7 +54,11 @@ MYAIR_USERNAME=your_myair_account_email
 MYAIR_PASSWORD=your_myair_account_password
 ```
 
-Only **North America** accounts are supported. Login uses Okta (primary auth, then a PKCE authorization code, then a token). Accounts that require email MFA (the EU region) are rejected with a clear error. myAir issues no refresh token, so the server logs in again when the 1-hour access token expires. After a failed login the server remembers the failure and does not try Okta again until the credentials change or `reset_cache` is called, which avoids locking the account. A stale token that myAir rejects with HTTP 401 still gets one fresh login. Timeouts, connection failures, and unexpected HTTP or non-JSON responses are reported as tool errors and do not include credentials or tokens.
+Only **North America** accounts are supported. Login uses Okta (primary auth, then a PKCE authorization code, then a token). Accounts that require email MFA (the EU region) are rejected with a clear error. myAir issues no refresh token, so the server logs in again when the 1-hour access token expires. A stale token that myAir rejects still gets one fresh login.
+
+When Okta rejects a login, the server remembers it and does not try again until the credentials change or `reset_cache` is called, which avoids locking the account. Parallel tool calls share one login attempt. The server reads credentials at startup, so restart it after editing `.env` or the MCP config. Calling `reset_cache` without fixing the credentials allows another attempt with the same ones.
+
+Timeouts, connection failures, and unexpected HTTP or non-JSON responses are reported as tool errors without credentials or tokens. They do not pause logins, so the next tool call tries again.
 
 The full history comes back in a single API call. The server caches it in memory for 30 minutes and slices it per request. Nothing is written to disk.
 

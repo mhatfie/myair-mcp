@@ -175,7 +175,13 @@ async def get_nightly_timeline(date: str | None = None, days: int = 1) -> list:
 
 @mcp.tool()
 async def reset_cache() -> str:
-    """Clear cached myAir data, the login token, and any failed-login pause."""
+    """
+    Clear cached myAir data, the login token, and any failed-login pause.
+
+    Do not call this just to retry a rejected login. Each reset allows another
+    Okta attempt with the same credentials, and repeated failures can lock the
+    account. Fix the credentials and restart the server instead.
+    """
     global _client
     _cache.clear()
     _client = None

@@ -4,6 +4,8 @@
 
 An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that wraps the [ResMed myAir](https://myair.resmed.com) cloud API. Query your CPAP therapy data (nightly usage, AHI, mask leak, myAir score) conversationally from Claude Code or any MCP-compatible client.
 
+This version is based on [jrolstad/myair-mcp](https://github.com/jrolstad/myair-mcp) by Josh Rolstad, who built the original server.
+
 **Read-only and local-only.** The server only fetches data, and it runs over stdio only. There is no HTTP transport, because this is health data.
 
 > ResMed has no official public API. This wraps the reverse-engineered endpoints the myAir web app uses. Credit to [prestomation/resmed_myair_sensors](https://github.com/prestomation/resmed_myair_sensors), the canonical reference. The endpoints are unsupported and could change without notice.

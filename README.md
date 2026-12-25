@@ -20,7 +20,7 @@ This version is based on [jrolstad/myair-mcp](https://github.com/jrolstad/myair-
 - **A North America myAir account.** Use the email and password you sign in to [myAir](https://myair.resmed.com) with. Accounts in the EU region don't work.
 - **Python 3.11 or newer.** Step 1 covers it.
 
-Your myAir password stays in a file on your computer, and the server sends it only to the myAir login. The sleep data Claude looks up becomes part of your conversation, so it goes to Anthropic like anything else you type in Claude.
+Your myAir password goes in your computer's password store, and the server sends it only to the myAir login. Read [Your data and privacy](#your-data-and-privacy) before you start, because your sleep data does leave your computer when you ask Claude about it.
 
 ## Install
 
@@ -67,7 +67,6 @@ Windows:
 ```powershell
 py -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-copy .env.example .env
 ```
 
 Mac or Linux:
@@ -75,37 +74,31 @@ Mac or Linux:
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-cp .env.example .env
 ```
 
 The second command downloads what the server needs and can take a minute. A notice about a new pip release is fine to ignore.
 
-### 5. Add your myAir login
+### 5. Save your myAir login
 
-Open the `.env` file. On Windows:
+On Windows:
 
 ```powershell
-notepad .env
+.venv\Scripts\python login.py
 ```
 
 On Mac or Linux:
 
 ```bash
-nano .env
+.venv/bin/python login.py
 ```
 
-Replace the two placeholders with your own myAir email and password:
+Type your myAir email, press Enter, then type your password and press Enter. Nothing shows while you type the password.
 
-```text
-MYAIR_USERNAME=you@example.com
-MYAIR_PASSWORD=your-password
-```
+This saves both in your computer's password store: Keychain on Mac, Credential Manager on Windows, or the desktop keyring on Linux. That keeps the password out of files you might copy, sync or share. It does not protect against harmful software already running under your user account.
 
-If your password has a `#` or a space in it, put single quotes around it, like `'my #password'`.
+To change the login, run the same command again. To delete it, add `--remove` at the end.
 
-Save and close. In Notepad, press Ctrl+S and close the window. In nano, press Ctrl+O, Enter, then Ctrl+X.
-
-The password is stored as plain text, so don't share this file or send anyone a copy of the folder with it inside.
+**No password store?** This can happen on Linux without a desktop. Copy `.env.example` to `.env`, put your email and password in it, and put single quotes around a password that has a `#` or a space. The password is then plain text, so run `chmod 600 .env` and don't share the folder.
 
 ### 6. Connect it to Claude
 
@@ -187,19 +180,30 @@ Claude may ask permission the first time it uses the server.
 
 - **`py` or `python3` isn't found.** Install Python as in step 1, then open a new terminal window.
 - **`myair` is missing or fails to connect.** Run the server yourself from the project folder, with `.venv\Scripts\python server.py` on Windows or `.venv/bin/python server.py` on Mac or Linux. If it sits there and prints nothing, it works, so press Ctrl+C and recheck the paths from step 6. If it prints an error, the last line says what's wrong.
-- **You moved or renamed the folder.** Delete the `.venv` folder inside it and repeat step 4, but skip the last line so you keep your login. Then repeat step 6. In Claude Code, run `claude mcp remove myair --scope user` first.
-- **myAir rejects the login.** Check that the same email and password work at [myair.resmed.com](https://myair.resmed.com), fix `.env`, and restart Claude. The server stops trying after one rejected login so it doesn't lock your account.
+- **No myAir login is saved.** Run step 5.
+- **Mac asks to let Python use your keychain.** Choose Always Allow.
+- **Linux can't read the password store from Claude.** Use the `.env` file described in step 5.
+- **You moved or renamed the folder.** Delete the `.venv` folder inside it and repeat step 4. Your saved login is kept. Then repeat step 6. In Claude Code, run `claude mcp remove myair --scope user` first.
+- **myAir rejects the login.** Check that the same email and password work at [myair.resmed.com](https://myair.resmed.com), save it again as in step 5, and restart Claude. The server stops trying after one rejected login so it doesn't lock your account.
 - **Last night is missing.** The machine uploads after you finish sleeping, and the data may not show up until mid-morning.
 
 ## Update
 
-[Download the ZIP file](https://github.com/mhatfie/myair-mcp/archive/refs/heads/main.zip) again and copy its files over the ones in your folder. Your `.env` isn't in the ZIP, so your login is kept. With git, run `git pull` instead. Then run the `pip install` line from step 4 again and restart Claude.
+[Download the ZIP file](https://github.com/mhatfie/myair-mcp/archive/refs/heads/main.zip) again and copy its files over the ones in your folder. Your saved login is kept. With git, run `git pull` instead. Then run the `pip install` line from step 4 again and restart Claude.
+
+## Your data and privacy
+
+- **What stays local.** The server runs on your computer, only reads from myAir, and keeps sleep data in memory only. It writes none of it to disk.
+- **What Claude gets.** Whatever a tool returns becomes part of your conversation and goes to Anthropic. The tools leave out your machine's serial number.
+- **Training.** On Free, Pro and Max plans you choose whether your chats help train Anthropic's models. Check [your privacy settings](https://claude.ai/settings/data-privacy-controls).
+- **Copies the Claude apps keep.** The apps can save what the tools return. Claude Code keeps session transcripts as plain text in `~/.claude/projects`, and the Claude desktop app writes [MCP logs](https://modelcontextprotocol.io/docs/tools/debugging) that can include messages from the server. Treat those like the sleep data itself.
+- **Stop using it.** Run `login.py --remove` with the same Python as in step 5, remove `myair` from your Claude app's settings, and delete the folder.
 
 ## Tools
 
 | Tool | Description |
 |------|-------------|
-| `get_devices` | CPAP device(s) and mask: name, series, serial, last data upload time |
+| `get_devices` | CPAP device(s) and mask: name, series, last data upload time |
 | `get_sleep_records(days=30)` | Nightly records for the last `days` nights, newest first |
 | `get_latest_sleep` | Most recent night, served from the cached history with no extra API call |
 | `get_therapy_trends(days=30)` | Average AHI, leak, usage and myAir score for the last `days` nights, compared with the `days` nights before |
@@ -245,16 +249,11 @@ One request covers the whole range. 31 nights is about 21K characters. The timel
 
 ## Configuration
 
-The server reads these from `.env` in the project folder. Values set in the MCP client's `env` block take priority.
-
-```text
-MYAIR_USERNAME=your_myair_account_email
-MYAIR_PASSWORD=your_myair_account_password
-```
+The server takes the login from `MYAIR_USERNAME` and `MYAIR_PASSWORD` when both are set, in `.env` in the project folder or in the MCP client's `env` block. The client's values win over `.env`. Otherwise it reads what `login.py` saved in the system password store.
 
 Only **North America** accounts are supported. Login uses Okta (primary auth, then a PKCE authorization code, then a token). Accounts that require email MFA (the EU region) are rejected with a clear error. myAir issues no refresh token, so the server logs in again when the 1-hour access token expires. A stale token that myAir rejects still gets one fresh login.
 
-When Okta rejects a login, the server remembers it and does not try again until the credentials change or `reset_cache` is called, which avoids locking the account. Parallel tool calls share one login attempt. The server reads credentials at startup, so restart it after editing `.env` or the MCP config. Calling `reset_cache` without fixing the credentials allows another attempt with the same ones.
+When Okta rejects a login, the server remembers it and does not try again until the credentials change or `reset_cache` is called, which avoids locking the account. Parallel tool calls share one login attempt. It reads the password store again at each login. It reads `.env` and the MCP config at startup, so restart it after editing those. Calling `reset_cache` without fixing the credentials allows another attempt with the same ones.
 
 Timeouts, connection failures, and unexpected HTTP or non-JSON responses are reported as tool errors without credentials or tokens. They do not pause logins, so the next tool call tries again.
 
@@ -284,7 +283,9 @@ Mac or Linux:
 myair_client.py   # Okta login + AppSync GraphQL client
 server.py         # MCPServer (mcp 2.x) tool definitions + in-process cache (stdio only)
 trends.py         # Averages and window comparison for get_therapy_trends
-tests/            # respx-mocked client tests, server cache tests, trends tests
-requirements.txt
+credentials.py    # Reads and saves the myAir login
+login.py          # Command that saves the login in the system password store
+tests/            # respx-mocked client tests, server cache tests, credential and trends tests
+requirements.txt  # Exact versions and hashes, generated from requirements.in
 .env.example
 ```

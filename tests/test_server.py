@@ -267,3 +267,9 @@ async def test_graphql_timeout_surfaces_as_tool_error(monkeypatch):
         await server.get_devices()
 
     assert "pw" not in str(caught.value)
+
+
+@respx.mock
+async def test_missing_login_says_how_to_save_one():
+    with pytest.raises(ToolError, match="Run login.py"):
+        await server.get_devices()

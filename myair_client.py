@@ -20,6 +20,8 @@ from urllib.parse import parse_qs, urldefrag
 import httpx
 import jwt
 
+import credentials
+
 TIMEOUT_SECONDS = 15.0
 
 OKTA_URL = "https://resmed-ext-1.okta.com"
@@ -67,7 +69,7 @@ DEVICES_QUERY = """query getPatientWrapper {
   getPatientWrapper {
     masks { maskCode }
     fgDevices {
-      serialNumber localizedName deviceSeries deviceFamily
+      localizedName deviceSeries deviceFamily
       lastSleepDataReportTime fgDeviceManufacturerName
     }
   }
@@ -167,7 +169,6 @@ def _normalize_device(item: dict) -> dict:
         "manufacturer": item.get("fgDeviceManufacturerName"),
         "series": item.get("deviceSeries"),
         "family": item.get("deviceFamily"),
-        "serial_number": item.get("serialNumber"),
         "last_sleep_data_report_time": item.get("lastSleepDataReportTime"),
     }
 
@@ -182,8 +183,8 @@ class MyAirClient:
     def __init__(self, username: str | None = None, password: str | None = None):
         self._username_override = username
         self._password_override = password
-        self._username = username or os.environ["MYAIR_USERNAME"]
-        self._password = password or os.environ["MYAIR_PASSWORD"]
+        self._username = username
+        self._password = password
         self._access_token: str | None = None
         self._access_token_exp: float = 0.0
         self._country: str | None = None
@@ -194,11 +195,15 @@ class MyAirClient:
         self._login_lock = asyncio.Lock()
 
     def _refresh_credentials(self) -> None:
-        # Re-read environment variables on each login so updated credentials clear a login pause.
-        if self._username_override is None:
-            self._username = os.environ["MYAIR_USERNAME"]
-        if self._password_override is None:
-            self._password = os.environ["MYAIR_PASSWORD"]
+        # Re-read on each login so updated credentials clear a login pause.
+        if self._username_override and self._password_override:
+            return
+        try:
+            username, password = credentials.load()
+        except credentials.CredentialsError as err:
+            raise MyAirError(str(err)) from err
+        self._username = self._username_override or username
+        self._password = self._password_override or password
 
     def _login_blocked(self) -> bool:
         return (

@@ -15,7 +15,9 @@ from trends import compare_windows
 
 load_dotenv()
 
-mcp = MCPServer("myair")
+VERSION = "0.2.0"
+
+mcp = MCPServer("myair", version=VERSION)
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 

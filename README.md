@@ -17,6 +17,7 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that w
 | `get_devices` | CPAP device(s) and mask: name, series, serial, last data upload time |
 | `get_sleep_records(days=30)` | Nightly records for the last `days` nights, newest first |
 | `get_latest_sleep` | Most recent night, served from the cached history with no extra API call |
+| `get_therapy_trends(days=30)` | Average AHI, leak, usage and myAir score for the last `days` nights, compared with the `days` nights before |
 | `get_nightly_timeline(date=None, days=1)` | Timestamped respiratory and therapy events for up to 31 nights ending on `date` (defaults to the latest night) |
 | `reset_cache` | Clear cached data and the login token |
 
@@ -33,6 +34,16 @@ Each nightly record has these fields:
 | `myair_score` | Total myAir score (0-100). It is the sum of `usage_score` (max 70), `ahi_score` (5), `mask_score` (5) and `leak_score` (20) |
 
 The machine uploads over cellular after a session ends, so last night's record may not exist until mid-morning. Compare `get_devices` → `last_sleep_data_report_time` with the latest `date`.
+
+### Therapy trends
+
+`get_therapy_trends` returns two windows of `days` calendar nights each, `recent` and `previous`, plus the `change` between them. `recent` ends on the latest recorded night. It reports numbers only and uses the cached history.
+
+- **Night counts.** Each window has its `start` and `end` dates, `nights_recorded` (nights with a myAir record) and `nights_used` (`usage_minutes` above 0).
+- **Averages.** Each metric has an `average` and the number of `nights` it covers. Missing values are skipped.
+  - `ahi` and `leak_95th_l_per_min` cover used nights only. A night with missing `usage_minutes` does not count as used.
+  - `usage_minutes` and `myair_score` include unused nights, so any `0` myAir reports for a skipped night lowers the average.
+- **Change.** Each value is the `recent` average minus the `previous` one. It is `null` when either window has no data for that metric, for example when the history is too short.
 
 ### Nightly timeline
 
@@ -99,7 +110,8 @@ Add to `~/.claude.json` under `mcpServers`:
 ```text
 myair_client.py   # Okta login + AppSync GraphQL client
 server.py         # MCPServer (mcp 2.x) tool definitions + in-process cache (stdio only)
-tests/            # respx-mocked client tests + server cache tests
+trends.py         # Averages and window comparison for get_therapy_trends
+tests/            # respx-mocked client tests, server cache tests, trends tests
 requirements.txt
 .env.example
 ```

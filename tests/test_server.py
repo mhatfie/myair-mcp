@@ -94,6 +94,49 @@ async def test_reset_cache_clears_data_and_client(mock_client):
 
 
 @pytest.fixture
+def trends_client(mock_client):
+    _ctor, instance = mock_client
+    instance.get_sleep_records.return_value = [
+        {
+            "date": _days_ago(n),
+            "usage_minutes": 400,
+            "ahi": float(n),
+            "leak_95th_l_per_min": 10.0,
+            "myair_score": 90,
+        }
+        for n in range(3, 7)
+    ]
+    return instance
+
+
+async def test_trends_end_on_latest_recorded_night(trends_client):
+    result = await server.get_therapy_trends(days=2)
+    assert (result["recent"]["start"], result["recent"]["end"]) == (_days_ago(4), _days_ago(3))
+    assert (result["previous"]["start"], result["previous"]["end"]) == (_days_ago(6), _days_ago(5))
+    assert result["change"]["ahi"] == -2.0
+
+
+async def test_trends_use_the_cached_history(trends_client):
+    await server.get_sleep_records()
+    await server.get_therapy_trends(days=2)
+    await server.get_therapy_trends(days=30)
+    assert trends_client.get_sleep_records.await_count == 1
+
+
+@pytest.mark.parametrize("days, nights", [(0, 1), (10**9, 4)])
+async def test_trends_days_clamped(trends_client, days, nights):
+    result = await server.get_therapy_trends(days=days)
+    assert result["recent"]["nights_recorded"] == nights
+
+
+async def test_trends_without_records_are_empty(trends_client):
+    trends_client.get_sleep_records.return_value = []
+    result = await server.get_therapy_trends()
+    assert result["recent"]["nights_recorded"] == 0
+    assert result["recent"]["usage_minutes"] == {"average": None, "nights": 0}
+
+
+@pytest.fixture
 def timeline_client(mock_client):
     _ctor, instance = mock_client
     instance.get_nightly_timelines.return_value = [{"date": _days_ago(1), "events": []}]

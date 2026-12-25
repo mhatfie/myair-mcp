@@ -11,6 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from myair_client import MyAirError
+from trends import compare_windows
 
 load_dotenv()
 
@@ -66,6 +67,11 @@ async def _fetch_all_sleep_records() -> list:
     result = await _call(_get_client().get_sleep_records(start, today))
     _cache_set("sleep_records", result)
     return result
+
+
+async def _latest_night() -> dt.date:
+    records = await _fetch_all_sleep_records()
+    return dt.date.fromisoformat(records[0]["date"]) if records else dt.date.today()
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -130,6 +136,24 @@ async def get_latest_sleep() -> dict | None:
 
 
 @mcp.tool(annotations=READ_ONLY)
+async def get_therapy_trends(days: int = 30) -> dict:
+    """
+    Compare average therapy numbers for the last `days` nights with the `days` nights before.
+
+    `recent` ends on the latest recorded night and `previous` ends the night before it starts.
+    Both have `start`, `end`, `nights_recorded`, `nights_used` and, per metric, the `average`
+    and the number of `nights` it covers. `ahi` and `leak_95th_l_per_min` cover used nights
+    only; `usage_minutes` and `myair_score` include unused nights. Missing values are skipped.
+    `change` is recent minus previous, null if either side has no data.
+
+    Args:
+        days: Number of nights in each window, 1-3650.
+    """
+    records = await _fetch_all_sleep_records()
+    return compare_windows(records, await _latest_night(), min(max(days, 1), HISTORY_DAYS))
+
+
+@mcp.tool(annotations=READ_ONLY)
 async def get_nightly_timeline(date: str | None = None, days: int = 1) -> list:
     """
     Get the timestamped event timeline for `days` nights ending on `date`, newest first.
@@ -155,8 +179,7 @@ async def get_nightly_timeline(date: str | None = None, days: int = 1) -> list:
         days: Number of nights to include, 1-31.
     """
     if date is None:
-        records = await _fetch_all_sleep_records()
-        end = dt.date.fromisoformat(records[0]["date"]) if records else dt.date.today()
+        end = await _latest_night()
     else:
         try:
             end = dt.date.fromisoformat(date)

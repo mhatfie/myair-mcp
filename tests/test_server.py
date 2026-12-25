@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 import respx
+from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
 import server
@@ -42,6 +43,11 @@ def mock_client():
     instance.get_devices.return_value = {"devices": [{"name": "AirSense 11"}], "masks": ["F30"]}
     with patch("myair_client.MyAirClient", return_value=instance) as ctor:
         yield ctor, instance
+
+
+async def test_connecting_client_sees_server_version():
+    async with Client(server.mcp) as client:
+        assert client.server_info.version == server.VERSION
 
 
 async def test_get_sleep_records_filters_by_days(mock_client):

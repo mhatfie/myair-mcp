@@ -84,6 +84,8 @@ copy .env.example .env  # then fill in credentials
 .venv\Scripts\python server.py
 ```
 
+The server reports its version (`VERSION` in `server.py`) to apps when they connect. After updating the code, restart the server so the new version is the one running.
+
 ### Connect to Claude Code
 
 Add to `~/.claude.json` under `mcpServers`:

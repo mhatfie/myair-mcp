@@ -2,7 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that wraps the [ResMed myAir](https://myair.resmed.com) cloud API. Query your CPAP therapy data (nightly usage, AHI, mask leak, myAir score) conversationally from Claude Code or any MCP-compatible client.
+An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server that wraps the [ResMed myAir](https://myair.resmed.com) cloud API. Query your CPAP therapy data (nightly usage, AHI, mask leak, myAir score) conversationally from the Claude desktop app, Claude Code, or any other MCP client on your computer.
+
+New to this? Start at [Before you start](#before-you-start). You don't need to know Python.
 
 This version is based on [jrolstad/myair-mcp](https://github.com/jrolstad/myair-mcp) by Josh Rolstad, who built the original server.
 
@@ -11,6 +13,187 @@ This version is based on [jrolstad/myair-mcp](https://github.com/jrolstad/myair-
 > ResMed has no official public API. This wraps the reverse-engineered endpoints the myAir web app uses. Credit to [prestomation/resmed_myair_sensors](https://github.com/prestomation/resmed_myair_sensors), the canonical reference. The endpoints are unsupported and could change without notice.
 >
 > The data is informational only. Do not use it for medical decisions; talk to your care provider.
+
+## Before you start
+
+- **A computer with your Claude app on it.** The server runs on the same computer as the [Claude desktop app](https://claude.ai/download) or [Claude Code](https://code.claude.com/docs/en/quickstart). It can't be hosted on a separate machine and reached over the internet, and it doesn't work with Claude in a web browser or on a phone.
+- **A North America myAir account.** Use the email and password you sign in to [myAir](https://myair.resmed.com) with. Accounts in the EU region don't work.
+- **Python 3.11 or newer.** Step 1 covers it.
+
+Your myAir password stays in a file on your computer, and the server sends it only to the myAir login. The sleep data Claude looks up becomes part of your conversation, so it goes to Anthropic like anything else you type in Claude.
+
+## Install
+
+You'll type a few commands into a terminal. On Windows that's PowerShell. On Mac and Linux it's the Terminal app. Paste one line at a time and press Enter after each.
+
+### 1. Check Python
+
+Windows:
+
+```powershell
+py --version
+```
+
+Mac or Linux:
+
+```bash
+python3 --version
+```
+
+If you see `Python 3.11` or a higher number, go to step 2. If you see an older version or an error:
+
+- **Windows or Mac.** Install Python from [python.org/downloads](https://www.python.org/downloads/), then close the terminal, open a new one, and check again.
+- **Ubuntu or Debian.** Run `sudo apt install python3 python3-venv`. Ubuntu 22.04 comes with Python 3.10, which is too old, so you need Ubuntu 24.04 or Debian 12 or newer, or a separately installed Python.
+
+### 2. Download the project
+
+1. [Download the ZIP file](https://github.com/mhatfie/myair-mcp/archive/refs/heads/main.zip) and unzip it.
+2. Find the `myair-mcp-main` folder that has `server.py` directly inside it. Windows may put it inside another folder of the same name.
+3. Move that folder somewhere it can stay, such as your home folder. Claude runs the server from there, so moving it later breaks the connection.
+
+If you use git, `git clone https://github.com/mhatfie/myair-mcp.git` does the same job.
+
+### 3. Open a terminal in that folder
+
+- **Windows.** Open the folder in File Explorer, click the address bar, type `powershell`, and press Enter.
+- **Mac or Linux.** Open Terminal, type `cd` and a space, drag the folder onto the Terminal window, and press Enter.
+
+Run every command below in this window.
+
+### 4. Install the server
+
+Windows:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env
+```
+
+Mac or Linux:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+The second command downloads what the server needs and can take a minute. A notice about a new pip release is fine to ignore.
+
+### 5. Add your myAir login
+
+Open the `.env` file. On Windows:
+
+```powershell
+notepad .env
+```
+
+On Mac or Linux:
+
+```bash
+nano .env
+```
+
+Replace the two placeholders with your own myAir email and password:
+
+```text
+MYAIR_USERNAME=you@example.com
+MYAIR_PASSWORD=your-password
+```
+
+If your password has a `#` or a space in it, put single quotes around it, like `'my #password'`.
+
+Save and close. In Notepad, press Ctrl+S and close the window. In nano, press Ctrl+O, Enter, then Ctrl+X.
+
+The password is stored as plain text, so don't share this file or send anyone a copy of the folder with it inside.
+
+### 6. Connect it to Claude
+
+Follow the part for the app you use. You can do both.
+
+#### Claude desktop app
+
+1. In the terminal from step 3, print your settings. This fills in the right folder paths for your computer.
+
+   Windows:
+
+   ```powershell
+   .venv\Scripts\python -c "import json, os, sys; print(json.dumps({'mcpServers': {'myair': {'command': sys.executable, 'args': [os.path.abspath('server.py')]}}}, indent=2))"
+   ```
+
+   Mac or Linux:
+
+   ```bash
+   .venv/bin/python -c "import json, os, sys; print(json.dumps({'mcpServers': {'myair': {'command': sys.executable, 'args': [os.path.abspath('server.py')]}}}, indent=2))"
+   ```
+
+   On Windows the result looks like this, with your own paths. The double backslashes are correct.
+
+   ```json
+   {
+     "mcpServers": {
+       "myair": {
+         "command": "C:\\Users\\you\\myair-mcp-main\\.venv\\Scripts\\python.exe",
+         "args": [
+           "C:\\Users\\you\\myair-mcp-main\\server.py"
+         ]
+       }
+     }
+   }
+   ```
+
+2. In the Claude desktop app, open **Settings** from the app's menu, choose **Developer**, and click **Edit Config**. This shows you a file called `claude_desktop_config.json`. Open it in a text editor.
+3. If the file is empty or contains only `{}`, replace everything in it with what you printed. If it already has settings, keep them and add the `mcpServers` part next to them, with a comma between:
+
+   ```text
+   {
+     "settingsAlreadyThere": { ... },
+     "mcpServers": {
+       "myair": { ... }
+     }
+   }
+   ```
+
+   If there's already an `mcpServers` section, add only the `"myair": { ... }` part inside it.
+4. Save the file, quit Claude completely, and open it again. Closing the window may leave it running.
+5. To check, click the **+** button by the message box, then **Connectors**, then **Manage connectors**. `myair` should be in the list.
+
+#### Claude Code
+
+In the terminal from step 3, run the line for your system. On Windows:
+
+```powershell
+claude mcp add --scope user myair -- "$PWD\.venv\Scripts\python.exe" "$PWD\server.py"
+```
+
+On Mac or Linux:
+
+```bash
+claude mcp add --scope user myair -- "$PWD/.venv/bin/python" "$PWD/server.py"
+```
+
+`--scope user` makes it available in every folder you use Claude Code in. To check, start `claude` and type `/mcp`. `myair` should show as connected.
+
+### 7. Try it
+
+Ask Claude something like:
+
+- "How did I sleep last night, according to myAir?"
+- "Compare my AHI and mask leak for the last 30 days with the 30 days before."
+
+Claude may ask permission the first time it uses the server.
+
+## If something goes wrong
+
+- **`py` or `python3` isn't found.** Install Python as in step 1, then open a new terminal window.
+- **`myair` is missing or fails to connect.** Run the server yourself from the project folder, with `.venv\Scripts\python server.py` on Windows or `.venv/bin/python server.py` on Mac or Linux. If it sits there and prints nothing, it works, so press Ctrl+C and recheck the paths from step 6. If it prints an error, the last line says what's wrong.
+- **You moved or renamed the folder.** Delete the `.venv` folder inside it and repeat step 4, but skip the last line so you keep your login. Then repeat step 6. In Claude Code, run `claude mcp remove myair --scope user` first.
+- **myAir rejects the login.** Check that the same email and password work at [myair.resmed.com](https://myair.resmed.com), fix `.env`, and restart Claude. The server stops trying after one rejected login so it doesn't lock your account.
+- **Last night is missing.** The machine uploads after you finish sleeping, and the data may not show up until mid-morning.
+
+## Update
+
+[Download the ZIP file](https://github.com/mhatfie/myair-mcp/archive/refs/heads/main.zip) again and copy its files over the ones in your folder. Your `.env` isn't in the ZIP, so your login is kept. With git, run `git pull` instead. Then run the `pip install` line from step 4 again and restart Claude.
 
 ## Tools
 
@@ -62,6 +245,8 @@ One request covers the whole range. 31 nights is about 21K characters. The timel
 
 ## Configuration
 
+The server reads these from `.env` in the project folder. Values set in the MCP client's `env` block take priority.
+
 ```text
 MYAIR_USERNAME=your_myair_account_email
 MYAIR_PASSWORD=your_myair_account_password
@@ -75,42 +260,22 @@ Timeouts, connection failures, and unexpected HTTP or non-JSON responses are rep
 
 The full history comes back in a single API call. The server caches it in memory for 30 minutes and slices it per request. Nothing is written to disk.
 
-## Run locally
-
-```powershell
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-copy .env.example .env  # then fill in credentials
-.venv\Scripts\python server.py
-```
-
 The server reports its version (`VERSION` in `server.py`) to apps when they connect. After updating the code, restart the server so the new version is the one running.
-
-### Connect to Claude Code
-
-Add to `~/.claude.json` under `mcpServers`:
-
-```json
-{
-  "mcpServers": {
-    "myair": {
-      "type": "stdio",
-      "command": "C:\\path\\to\\myair-mcp\\.venv\\Scripts\\python.exe",
-      "args": ["C:\\path\\to\\myair-mcp\\server.py"],
-      "env": {
-        "MYAIR_USERNAME": "your_myair_account_email",
-        "MYAIR_PASSWORD": "your_myair_account_password"
-      }
-    }
-  }
-}
-```
 
 ## Tests
 
+Windows:
+
 ```powershell
-.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m pip install -r requirements-dev.txt
 .venv\Scripts\python -m pytest
+```
+
+Mac or Linux:
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
 ```
 
 ## Project structure

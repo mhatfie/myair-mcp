@@ -7,6 +7,17 @@ Keep pull requests focused on one change, match the existing style, and run the 
 .venv\Scripts\python -m pytest
 ```
 
+## Dependencies
+
+`requirements.txt` and `requirements-dev.txt` pin every package to one version and its file hashes. Change the `.in` files, then regenerate both with [uv](https://docs.astral.sh/uv/):
+
+```text
+uv pip compile requirements.in --universal --generate-hashes --python-version 3.11 -o requirements.txt
+uv pip compile requirements-dev.in --universal --generate-hashes --python-version 3.11 -o requirements-dev.txt
+```
+
+Add `--upgrade` to move to newer versions.
+
 ## Review checklist
 
 1. No dead code. Delete unused functions, imports, branches, settings, and files in the same change that made them unused. Do not leave commented-out code.

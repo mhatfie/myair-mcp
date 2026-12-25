@@ -235,6 +235,8 @@ async def test_get_devices_normalizes_fields(client):
     result = await client.get_devices()
 
     assert result["masks"] == ["F30"]
+    assert "serialNumber" not in json.loads(respx.calls.last.request.content)["query"]
+    assert "SN1" not in str(result)
     assert result["devices"][0]["name"] == "AirSense 11 AutoSet"
     assert result["devices"][0]["last_sleep_data_report_time"] == "2026-11-24T13:55:38.000+00:00"
 

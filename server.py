@@ -4,6 +4,7 @@
 import datetime as dt
 import logging
 import time
+from pathlib import Path
 
 from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
@@ -13,7 +14,8 @@ from mcp.types import ToolAnnotations
 from myair_client import MyAirError
 from trends import compare_windows
 
-load_dotenv()
+# Only the .env next to this file; a plain load_dotenv() also searches parent folders.
+load_dotenv(Path(__file__).with_name(".env"))
 
 VERSION = "0.2.0"
 
@@ -82,7 +84,7 @@ async def get_devices() -> dict:
     List the CPAP device(s) and mask on the myAir account.
 
     Returns `devices` (each with `name`, `manufacturer`, `series`, `family`,
-    `serial_number`, `last_sleep_data_report_time`) and `masks` (mask codes).
+    `last_sleep_data_report_time`) and `masks` (mask codes).
 
     `last_sleep_data_report_time` is an ISO-8601 timestamp of the machine's
     last upload. The machine uploads over cellular after a session ends, so if

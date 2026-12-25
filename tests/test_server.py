@@ -4,11 +4,14 @@ import datetime as dt
 import time
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
+import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
 import server
 from myair_client import MyAirAuthError
+from tests.test_myair_client import AUTHN, GRAPHQL, _mock_login
 
 
 def _days_ago(n: int) -> str:
@@ -144,3 +147,74 @@ async def test_myair_errors_surface_as_tool_errors(mock_client):
     instance.get_devices.side_effect = MyAirAuthError("myAir login rejected: Authentication failed")
     with pytest.raises(ToolError, match="login rejected"):
         await server.get_devices()
+
+
+def _mock_successful_login() -> None:
+    _mock_login(respx)
+    respx.post(GRAPHQL).respond(
+        200, json={"data": {"getPatientWrapper": {"fgDevices": [], "masks": []}}}
+    )
+
+
+@respx.mock
+async def test_failed_login_pause_survives_later_tool_calls(monkeypatch):
+    monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
+    monkeypatch.setenv("MYAIR_PASSWORD", "wrong-password")
+    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
+
+    with pytest.raises(ToolError, match="Authentication failed") as first:
+        await server.get_devices()
+    with pytest.raises(ToolError, match="paused until credentials change or reset_cache") as second:
+        await server.get_sleep_records()
+
+    assert authn.call_count == 1
+    assert "wrong-password" not in str(first.value)
+    assert "wrong-password" not in str(second.value)
+
+
+@respx.mock
+async def test_reset_cache_clears_failed_login_pause(monkeypatch):
+    monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
+    monkeypatch.setenv("MYAIR_PASSWORD", "wrong-password")
+    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
+
+    with pytest.raises(ToolError, match="Authentication failed"):
+        await server.get_devices()
+    assert await server.reset_cache() == "Cache cleared."
+
+    monkeypatch.setenv("MYAIR_PASSWORD", "pw")
+    _mock_successful_login()
+    result = await server.get_devices()
+
+    assert result == {"devices": [], "masks": []}
+    assert authn.call_count == 2
+
+
+@respx.mock
+async def test_credential_change_clears_failed_login_pause(monkeypatch):
+    monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
+    monkeypatch.setenv("MYAIR_PASSWORD", "wrong-password")
+    authn = respx.post(AUTHN).respond(401, json={"errorSummary": "Authentication failed"})
+
+    with pytest.raises(ToolError, match="Authentication failed"):
+        await server.get_devices()
+
+    monkeypatch.setenv("MYAIR_PASSWORD", "pw")
+    _mock_successful_login()
+    result = await server.get_devices()
+
+    assert result == {"devices": [], "masks": []}
+    assert authn.call_count == 2
+
+
+@respx.mock
+async def test_graphql_timeout_surfaces_as_tool_error(monkeypatch):
+    monkeypatch.setenv("MYAIR_USERNAME", "user@example.com")
+    monkeypatch.setenv("MYAIR_PASSWORD", "pw")
+    _mock_successful_login()
+    respx.post(GRAPHQL).mock(side_effect=httpx.TimeoutException("timed out"))
+
+    with pytest.raises(ToolError, match="timed out") as caught:
+        await server.get_devices()
+
+    assert "pw" not in str(caught.value)

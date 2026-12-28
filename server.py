@@ -17,7 +17,7 @@ from trends import compare_windows
 # Only the .env next to this file; a plain load_dotenv() also searches parent folders.
 load_dotenv(Path(__file__).with_name(".env"))
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 mcp = MCPServer("myair", version=VERSION)
 
